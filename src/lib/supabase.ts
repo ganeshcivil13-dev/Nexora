@@ -39,6 +39,7 @@ export type MenuItem = {
   name: string
   description: string
   price: number
+  quantity?: number | null
   image_url: string
   food_type: 'veg' | 'non-veg'
   available: boolean

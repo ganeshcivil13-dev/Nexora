@@ -42,6 +42,7 @@ export function useMenu(restaurantId: string | undefined) {
       category: string
       description: string
       price: number
+      quantity?: number
       imageUrl: string
       foodType: 'veg' | 'non-veg'
     }) => {
@@ -54,6 +55,7 @@ export function useMenu(restaurantId: string | undefined) {
         name: input.name,
         description: input.description,
         price: input.price,
+        ...(input.quantity !== undefined ? { quantity: input.quantity } : {}),
         image_url: input.imageUrl,
         food_type: input.foodType,
         available: true,
@@ -71,6 +73,7 @@ export function useMenu(restaurantId: string | undefined) {
         category: string
         description: string
         price: number
+        quantity?: number
         imageUrl: string
         foodType: 'veg' | 'non-veg'
       }
@@ -85,6 +88,7 @@ export function useMenu(restaurantId: string | undefined) {
           name: input.name,
           description: input.description,
           price: input.price,
+          ...(input.quantity !== undefined ? { quantity: input.quantity } : {}),
           image_url: input.imageUrl,
           food_type: input.foodType,
         })

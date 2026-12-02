@@ -59,6 +59,7 @@ function Dashboard({ restaurant: initialRestaurant, onSignOut }: { restaurant: R
   const [foodCategory, setFoodCategory] = useState("Biriyani")
   const [foodDescription, setFoodDescription] = useState("")
   const [foodPrice, setFoodPrice] = useState("")
+  const [foodQuantity, setFoodQuantity] = useState("")
   const [foodImage, setFoodImage] = useState("")
   const [foodType, setFoodType] = useState<"veg" | "non-veg">("veg")
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -143,6 +144,7 @@ function Dashboard({ restaurant: initialRestaurant, onSignOut }: { restaurant: R
     setFoodCategory("Biriyani")
     setFoodDescription("")
     setFoodPrice("")
+    setFoodQuantity("")
     setFoodImage("")
     setFoodType("veg")
     setEditingId(null)
@@ -153,12 +155,17 @@ function Dashboard({ restaurant: initialRestaurant, onSignOut }: { restaurant: R
       setMessage("Food name and valid price are required.")
       return
     }
+    if (foodQuantity !== "" && Number(foodQuantity) < 0) {
+      setMessage("Food quantity cannot be negative.")
+      return
+    }
     setSaveBusy(true)
     const input = {
       name: foodName.trim(),
       category: foodCategory,
       description: foodDescription.trim(),
       price: Number(foodPrice),
+      ...(foodQuantity !== "" ? { quantity: Number(foodQuantity) } : {}),
       imageUrl: foodImage,
       foodType,
     }
@@ -185,6 +192,7 @@ function Dashboard({ restaurant: initialRestaurant, onSignOut }: { restaurant: R
     setFoodCategory(categories.find((c) => c.id === food.category_id)?.name ?? "Biriyani")
     setFoodDescription(food.description)
     setFoodPrice(String(food.price))
+    setFoodQuantity(food.quantity != null ? String(food.quantity) : "")
     setFoodImage(food.image_url)
     setFoodType(food.food_type)
     setEditingId(food.id)
@@ -386,6 +394,9 @@ function Dashboard({ restaurant: initialRestaurant, onSignOut }: { restaurant: R
                   <label>Price (₹)
                     <input type="number" min="1" value={foodPrice} onChange={(e) => setFoodPrice(e.target.value)} placeholder="Enter price" />
                   </label>
+                  <label>Food Quantity
+                    <input type="number" min="0" value={foodQuantity} onChange={(e) => setFoodQuantity(e.target.value)} placeholder="Enter quantity" />
+                  </label>
                   <label>Food Type
                     <select value={foodType} onChange={(e) => setFoodType(e.target.value as "veg" | "non-veg")}>
                       <option value="veg">🌿 Veg</option>
@@ -451,6 +462,7 @@ function Dashboard({ restaurant: initialRestaurant, onSignOut }: { restaurant: R
                           <h4>{food.name}</h4>
                           {food.description && <p className="muted food-desc">{food.description}</p>}
                           <strong>₹{food.price}</strong>
+                          {food.quantity != null && <p className="muted">Qty: {food.quantity}</p>}
                           <p className={food.available ? "available" : "soldout"}>
                             {food.available ? "● Available" : "● Sold Out"}
                           </p>
