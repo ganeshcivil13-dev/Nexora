@@ -1,30 +1,21 @@
 import { useEffect, useState, useCallback, useMemo, createContext, useContext } from 'react'
 import type { ReactNode } from 'react'
-import { supabase, type Restaurant } from './supabase'
-
-export type AuthUser = {
-  id: string
-  email: string
-}
+import type { Restaurant } from '../services/contracts'
+import { services } from '../services'
+import type { AuthUser, ServiceResult, SignUpDetails } from '../services/contracts'
 
 type AuthState = {
   user: AuthUser | null
   restaurant: Restaurant | null
   loading: boolean
+  authError: string | null
   signIn: (email: string, password: string) => Promise<{ error: string | null }>
   signUp: (details: SignUpDetails) => Promise<{ error: string | null }>
-  signOut: () => Promise<void>
-  refreshRestaurant: () => Promise<void>
+  signOut: () => Promise<{ error: string | null }>
+  refreshRestaurant: () => Promise<{ error: string | null }>
 }
 
-export type SignUpDetails = {
-  restaurantName: string
-  ownerName: string
-  email: string
-  mobile: string
-  address: string
-  password: string
-}
+export type { AuthUser, SignUpDetails } from '../services/contracts'
 
 const AuthContext = createContext<AuthState | null>(null)
 
@@ -32,89 +23,116 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null)
   const [restaurant, setRestaurant] = useState<Restaurant | null>(null)
   const [loading, setLoading] = useState(true)
+  const [authError, setAuthError] = useState<string | null>(null)
 
-  const loadRestaurant = useCallback(async (userId: string): Promise<boolean> => {
-    const { data, error } = await supabase
-      .from('restaurants')
-      .select('*')
-      .eq('owner_id', userId)
-      .maybeSingle()
-    if (error) return false
-    setRestaurant(data)
-    return data !== null
+  const loadRestaurant = useCallback(async (userId: string): Promise<ServiceResult<Restaurant | null>> => {
+    const result = await services.restaurants.getForOwner(userId)
+    if (result.error !== null) return result
+    setRestaurant(result.data)
+    return result
   }, [])
 
-  // Safety net: if an account exists without a restaurant row (e.g. an older
-  // partial sign-up), create one so the owner is never locked out of the app.
-  const ensureRestaurant = useCallback(async (userId: string, email: string) => {
+  const ensureRestaurant = useCallback(async (userId: string, email: string): Promise<string | null> => {
     const loaded = await loadRestaurant(userId)
-    if (loaded) return
-    const { error } = await supabase.from('restaurants').insert({
-      name: 'My Restaurant',
-      email,
-    })
-    if (!error) await loadRestaurant(userId)
+    if (loaded.error !== null) {
+      const message = `Could not load restaurant: ${loaded.error}`
+      setAuthError(message)
+      return message
+    }
+    if (loaded.data) return null
+
+    const created = await services.restaurants.create({ name: 'My Restaurant', email })
+    if (created.error !== null) {
+      const message = `Could not create restaurant: ${created.error}`
+      setAuthError(message)
+      return message
+    }
+
+    const reloaded = await loadRestaurant(userId)
+    if (reloaded.error !== null) {
+      const message = `Could not load restaurant: ${reloaded.error}`
+      setAuthError(message)
+      return message
+    }
+    if (!reloaded.data) {
+      const message = 'Restaurant was created but could not be loaded.'
+      setAuthError(message)
+      return message
+    }
+    return null
   }, [loadRestaurant])
 
   useEffect(() => {
     let mounted = true
 
-    supabase.auth.getSession().then(async ({ data: { session } }) => {
+    const unsubscribe = services.auth.onAuthStateChange((nextUser) => {
       if (!mounted) return
-      if (session?.user) {
-        setUser({ id: session.user.id, email: session.user.email ?? '' })
-        await ensureRestaurant(session.user.id, session.user.email ?? '')
+      if (nextUser) {
+        setUser(nextUser)
       }
-      setLoading(false)
+      else {
+        setUser(null)
+        setRestaurant(null)
+        setAuthError(null)
+      }
     })
 
-    supabase.auth.onAuthStateChange((_event, session) => {
-      ;(async () => {
-        if (session?.user) {
-          setUser({ id: session.user.id, email: session.user.email ?? '' })
-          await ensureRestaurant(session.user.id, session.user.email ?? '')
-        } else {
-          setUser(null)
-          setRestaurant(null)
-        }
-      })()
-    })
+    void (async () => {
+      const result = await services.auth.getSession()
+      if (!mounted) return
+      if (result.error !== null) {
+        setAuthError(`Could not restore session: ${result.error}`)
+      } else if (result.data) {
+        setUser(result.data)
+        await ensureRestaurant(result.data.id, result.data.email)
+      }
+      if (mounted) setLoading(false)
+    })()
 
     return () => {
       mounted = false
+      unsubscribe()
     }
-  }, [loadRestaurant, ensureRestaurant])
+  }, [ensureRestaurant])
 
   const signIn = useCallback(async (email: string, password: string) => {
-    const { error } = await supabase.auth.signInWithPassword({ email, password })
-    if (error) return { error: error.message }
+    setAuthError(null)
+    const result = await services.auth.signIn(email, password)
+    if (result.error !== null) return { error: result.error }
+
+    const session = await services.auth.getSession()
+    if (session.error !== null) return { error: session.error }
+    if (!session.data) return { error: 'Sign-in succeeded but no active session was returned.' }
+    setUser(session.data)
+    const restaurantError = await ensureRestaurant(session.data.id, session.data.email)
+    if (restaurantError) return { error: restaurantError }
     return { error: null }
-  }, [])
+  }, [ensureRestaurant])
 
   const signUp = useCallback(async (details: SignUpDetails) => {
-    const { email, password } = details
-    const { data, error } = await supabase.auth.signUp({ email, password })
-    if (error) return { error: error.message }
-    if (!data.user) return { error: 'Registration failed. Please try again.' }
+    setAuthError(null)
+    const registered = await services.auth.signUp(details)
+    if (registered.error !== null) return { error: registered.error }
 
-    const { error: restError } = await supabase.from('restaurants').insert({
-      name: details.restaurantName,
-      owner_name: details.ownerName,
-      email: details.email,
-      mobile: details.mobile,
-      address: details.address,
-      // owner_id defaults to auth.uid() server-side
-    })
-    if (restError) return { error: restError.message }
+    const created = await services.restaurants.create(details)
+    if (created.error !== null) return { error: created.error }
 
-    await loadRestaurant(data.user.id)
+    const loaded = await loadRestaurant(registered.data.id)
+    if (loaded.error !== null) return { error: loaded.error }
+    if (!loaded.data) return { error: 'Restaurant was created but could not be loaded.' }
     return { error: null }
   }, [loadRestaurant])
 
   const signOut = useCallback(async () => {
-    await supabase.auth.signOut()
+    const result = await services.auth.signOut()
+    if (result.error !== null) {
+      setAuthError(`Could not sign out: ${result.error}`)
+      return { error: result.error }
+    }
     setUser(null)
     setRestaurant(null)
+    setAuthError(null)
+    return { error: null }
   }, [])
 
   const value = useMemo(
@@ -122,15 +140,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user,
       restaurant,
       loading,
+      authError,
       signIn,
       signUp,
       signOut,
       refreshRestaurant: async () => {
-        if (user) await loadRestaurant(user.id)
+        if (!user) return { error: 'Not signed in' }
+        const result = await loadRestaurant(user.id)
+        if (result.error !== null) return { error: result.error }
+        return { error: null }
       },
     }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [user, restaurant, loading, signIn, signUp, signOut, loadRestaurant]
+    [user, restaurant, loading, authError, signIn, signUp, signOut, loadRestaurant]
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

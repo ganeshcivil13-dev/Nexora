@@ -4,7 +4,7 @@ import { useAuth, type SignUpDetails } from '../lib/auth'
 type Mode = 'login' | 'signup'
 
 export default function AuthScreen() {
-  const { signIn, signUp } = useAuth()
+  const { signIn, signUp, authError } = useAuth()
   const [mode, setMode] = useState<Mode>('login')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -84,7 +84,7 @@ export default function AuthScreen() {
             <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={6} placeholder="At least 6 characters" />
           </label>
 
-          {error && <p className="error-text">{error}</p>}
+          {(error || authError) && <p className="error-text">{error || authError}</p>}
 
           <button className="primary-btn" type="submit" disabled={busy}>
             {busy ? 'Please wait…' : mode === 'login' ? 'Sign In' : 'Create Restaurant Account'}
@@ -94,6 +94,7 @@ export default function AuthScreen() {
         <button className="text-btn" style={{ marginTop: 16 }} onClick={switchMode}>
           {mode === 'login' ? 'New here? Register your restaurant →' : 'Already have an account? Sign in →'}
         </button>
+        <a className="waiter-back-link" href="/waiter">Waiter Login →</a>
       </div>
     </div>
   )

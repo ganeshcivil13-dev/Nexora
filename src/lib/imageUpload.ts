@@ -1,11 +1,12 @@
 import { useCallback, useState } from 'react'
-import { supabase } from './supabase'
+import { services } from '../services'
+import type { ImageBucket } from '../services/contracts'
 
 /**
  * Uploads images to permanent cloud storage, inside a folder named
  * after the restaurant so every restaurant's images stay separate.
  */
-export function useImageUpload(restaurantId: string | undefined, bucket: 'menu-images' | 'restaurant-logos' = 'menu-images') {
+export function useImageUpload(restaurantId: string | undefined, bucket: ImageBucket = 'menu-images') {
   const [uploading, setUploading] = useState(false)
 
   const upload = useCallback(
@@ -15,18 +16,13 @@ export function useImageUpload(restaurantId: string | undefined, bucket: 'menu-i
       if (file.size > 5 * 1024 * 1024) return { url: '', error: 'Image must be smaller than 5 MB.' }
 
       setUploading(true)
-      const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg'
-      const path = `${restaurantId}/${bucket === 'restaurant-logos' ? 'logo-' : ''}${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`
-
-      const { error } = await supabase.storage
-        .from(bucket)
-        .upload(path, file, { contentType: file.type, upsert: false })
-      setUploading(false)
-
-      if (error) return { url: '', error: error.message }
-
-      const { data } = supabase.storage.from(bucket).getPublicUrl(path)
-      return { url: data.publicUrl, error: null }
+      try {
+        const result = await services.images.upload(restaurantId, file, bucket)
+        if (result.error !== null) return { url: '', error: result.error }
+        return { url: result.data, error: null }
+      } finally {
+        setUploading(false)
+      }
     },
     [restaurantId, bucket]
   )
